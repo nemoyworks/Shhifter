@@ -1,0 +1,71 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.94500,0.94800,0.95500,1.00000",
+      "extended-srgb:0.82500,0.83200,0.84800,1.00000"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.21500,0.22000,0.23000,1.00000",
+          "extended-srgb:0.11000,0.11400,0.12200,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "blur-material": 0.10,
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "thumbs.svg",
+          "name": "thumbs"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.42
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "fills.svg",
+          "name": "fills"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.10
+      },
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "tracks.svg",
+          "name": "tracks"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

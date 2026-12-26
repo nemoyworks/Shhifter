@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Active level fills ending cleanly at the center of each thumb -->
+  <rect x="192" y="268" width="430" height="64" rx="32" fill="#FFFFFF" fill-opacity="0.96"/>
+  <rect x="192" y="480" width="226" height="64" rx="32" fill="#FFFFFF" fill-opacity="0.96"/>
+  <rect x="192" y="692" width="518" height="64" rx="32" fill="#FFFFFF" fill-opacity="0.96"/>
+</svg>

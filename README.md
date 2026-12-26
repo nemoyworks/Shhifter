@@ -11,7 +11,6 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.2-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.2" />
-  <img src="https://img.shields.io/badge/Screen_Recording-Not_Required-34C759?style=flat-square" alt="No Screen Recording" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
 </p>
 

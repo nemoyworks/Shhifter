@@ -2,6 +2,16 @@
 
 A lightweight, native per-app volume mixer for macOS 26+ built with Swift, SwiftUI Liquid Glass, and Core Audio Process Taps.
 
+<p align="center">
+  <img src="docs/shhifter-demo.gif" alt="Shhifter Demo" width="320" />
+</p>
+
+<p align="center">
+  <img src="docs/shhifter-compact.png" alt="Shhifter Compact Mixer" width="300" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/shhifter-expanded.png" alt="Shhifter Expanded Output Drawer" width="300" />
+</p>
+
 ## Features
 
 - **Per-app volume & mute** — Adjust or mute individual apps without installing any virtual audio driver or HAL plugin.

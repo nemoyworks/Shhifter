@@ -1,16 +1,25 @@
-# Shhifter
+<p align="center">
+  <img src="docs/shhifter-icon.png" alt="Shhifter Icon" width="112" />
+</p>
 
-A lightweight, native per-app volume mixer for macOS 26+ built with Swift, SwiftUI Liquid Glass, and Core Audio Process Taps.
+<h1 align="center">Shhifter</h1>
 
 <p align="center">
-  <img src="docs/shhifter-demo.gif" alt="Shhifter Demo" width="320" />
+  A lightweight, native per-app volume mixer for macOS 26+ built with Swift, SwiftUI Liquid Glass, and Core Audio Process Taps.
 </p>
 
 <p align="center">
-  <img src="docs/shhifter-compact.png" alt="Shhifter Compact Mixer" width="300" />
-  &nbsp;&nbsp;&nbsp;
-  <img src="docs/shhifter-expanded.png" alt="Shhifter Expanded Output Drawer" width="300" />
+  <img src="https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
+  <img src="https://img.shields.io/badge/Swift-6.2-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.2" />
+  <img src="https://img.shields.io/badge/Screen_Recording-Not_Required-34C759?style=flat-square" alt="No Screen Recording" />
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
 </p>
+
+<br />
+
+| Mixer | Output Switcher | Live Demo |
+| :---: | :---: | :---: |
+| <img src="docs/shhifter-compact.png" alt="Shhifter Compact Mixer" width="260" /> | <img src="docs/shhifter-expanded.png" alt="Shhifter Expanded Output Drawer" width="260" /> | <img src="docs/shhifter-demo.gif" alt="Shhifter Demo" width="260" /> |
 
 ## Features
 
@@ -25,7 +34,7 @@ A lightweight, native per-app volume mixer for macOS 26+ built with Swift, Swift
 ## Requirements
 
 - macOS 26.0 or later
-- Apple Silicon (arm64) or Intel Mac with Xcode / Swift 6.2+ to build from source
+- Xcode / Swift 6.2+ to build from source
 
 ## Permissions
 

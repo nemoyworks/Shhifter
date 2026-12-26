@@ -64,10 +64,9 @@ The layered app icon source lives in `Resources/Shhifter.icon` and can be opened
 
 ## Support
 
-Shhifter is free and open source under the MIT License.
+Shhifter is free and open source under the MIT License. If you find it useful and want to support future macOS utilities (and an Apple Developer ID for notarization), you can buy me a coffee on Ko-fi:
 
-<!-- Add your Buy Me a Coffee link here once created -->
-<!-- [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/YOUR_HANDLE) -->
+[![Support on Ko-fi](https://img.shields.io/badge/Support_on_Ko--fi-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/nemoyworks)
 
 ## License
 

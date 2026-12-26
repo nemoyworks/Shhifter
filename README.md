@@ -30,10 +30,21 @@
 - **Control Center widget & shortcuts** — Open the mixer with `⌃⌥⌘M` or preview the HUD with `⌥⌘V`.
 - **Launch at Login** — Available directly from the menu bar right-click menu.
 
+## Installation
+
+1. Download **`Shhifter-1.0.0-macOS.dmg`** from [GitHub Releases](https://github.com/nemoyworks/Shhifter/releases/latest).
+2. Open the `.dmg` and drag **Shhifter** into **Applications**.
+3. Because Shhifter is an independent open-source app and isn't Apple-notarized yet, macOS Gatekeeper may block it on first launch. To open it:
+   - Run once in Terminal:
+     ```bash
+     xattr -cr /Applications/Shhifter.app
+     ```
+   - Or go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
 ## Requirements
 
-- macOS 26.0 or later
-- Xcode / Swift 6.2+ to build from source
+- macOS 26.0 or later (Apple Silicon)
+- Xcode / Swift 6.2+ (only if building from source)
 
 ## Permissions
 

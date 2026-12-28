@@ -41,6 +41,9 @@ struct SoundOutputCard: View {
             .buttonStyle(.plain)
         }
         .onHover { hovering = $0 }
+        .onScrollVolume(isHovered: hovering, allowVertical: !expanded) { delta in
+            engine.stepMasterVolume(delta: delta)
+        }
         .onExitCommand { if expanded { toggle() } }
     }
 

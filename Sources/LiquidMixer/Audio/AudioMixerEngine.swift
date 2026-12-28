@@ -239,8 +239,17 @@ final class AudioMixerEngine {
         )
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        var discovered: [AppAudioStream] = []
-        var seenKeys = Set<String>()
+
+        struct GroupedApp {
+            var processObjectIDs: [AudioObjectID]
+            var pid: pid_t
+            var bundleID: String?
+            var name: String
+            var icon: NSImage?
+            var isRunningOutput: Bool
+        }
+
+        var grouped: [String: GroupedApp] = [:]
 
         for procObjID in processIDs {
             let pid: pid_t = CoreAudioHelpers.getPropertyData(
@@ -262,44 +271,68 @@ final class AudioMixerEngine {
                 selector: kAudioProcessPropertyBundleID
             )
             let runningApp = NSRunningApplication(processIdentifier: pid)
-            let bundleID = rawBundleID ?? runningApp?.bundleIdentifier
+            let rawOrAppBundleID = rawBundleID ?? runningApp?.bundleIdentifier
 
             // Filter out background daemons unless they are actively playing audio & have a name.
             if runningApp == nil && !isRunningOutput { continue }
-            if bundleID == "com.apple.audio.DriverHelper" { continue }
+            if rawOrAppBundleID == "com.apple.audio.DriverHelper" { continue }
 
-            let key = bundleID ?? "pid-\(pid)"
-            guard !seenKeys.contains(key) else { continue }
+            let resolved = resolveDisplayApp(runningApp: runningApp, bundleID: rawOrAppBundleID, pid: pid)
+            let canonicalBundleID = resolved.bundleID ?? rawOrAppBundleID
+            let key = canonicalBundleID ?? "pid-\(pid)"
 
-            let hasCustomSaved = bundleID.flatMap { savedVolumes[$0] != nil || savedMutes[$0] == true } ?? false
-            guard isRunningOutput || hasCustomSaved || tapSessions[key] != nil else { continue }
+            if var entry = grouped[key] {
+                if !entry.processObjectIDs.contains(procObjID) {
+                    entry.processObjectIDs.append(procObjID)
+                }
+                entry.isRunningOutput = entry.isRunningOutput || isRunningOutput
+                grouped[key] = entry
+            } else {
+                grouped[key] = GroupedApp(
+                    processObjectIDs: [procObjID],
+                    pid: pid,
+                    bundleID: canonicalBundleID,
+                    name: resolved.name,
+                    icon: resolved.icon,
+                    isRunningOutput: isRunningOutput
+                )
+            }
+        }
 
-            seenKeys.insert(key)
+        var discovered: [AppAudioStream] = []
 
+        for (key, entry) in grouped {
+            let hasCustomSaved = entry.bundleID.flatMap { savedVolumes[$0] != nil || savedMutes[$0] == true } ?? false
+            guard entry.isRunningOutput || hasCustomSaved || tapSessions[key] != nil else { continue }
+
+            let sortedProcessIDs = entry.processObjectIDs.sorted()
             let existing = appStreams.first(where: { $0.id == key })
-            let volume = existing?.volume ?? bundleID.flatMap { savedVolumes[$0] } ?? 1.0
-            let isMuted = existing?.isMuted ?? bundleID.flatMap { savedMutes[$0] } ?? false
-            let resolved = resolveDisplayApp(runningApp: runningApp, bundleID: bundleID, pid: pid)
-            let name = resolved.name
-            let icon = resolved.icon
+            let volume = existing?.volume ?? entry.bundleID.flatMap { savedVolumes[$0] } ?? 1.0
+            let isMuted = existing?.isMuted ?? entry.bundleID.flatMap { savedMutes[$0] } ?? false
 
             let stream = AppAudioStream(
                 id: key,
-                processObjectID: procObjID,
-                pid: pid,
-                bundleID: bundleID,
-                name: name,
-                icon: icon,
+                processObjectIDs: sortedProcessIDs,
+                pid: entry.pid,
+                bundleID: entry.bundleID,
+                name: entry.name,
+                icon: entry.icon,
                 volume: volume,
                 isMuted: isMuted,
-                isRunningOutput: isRunningOutput,
+                isRunningOutput: entry.isRunningOutput,
                 hasActiveTap: tapSessions[key] != nil
             )
             discovered.append(stream)
 
-            // Restore tap if user had a non-default volume/mute saved for this app.
-            if isRunningOutput && (volume < 0.999 || isMuted) && tapSessions[key] == nil {
-                syncTapState(for: stream)
+            // Restore or update tap if user has a non-default volume/mute saved or helper PIDs changed.
+            if entry.isRunningOutput && (volume < 0.999 || isMuted) {
+                if let active = tapSessions[key] {
+                    if active.processObjectIDs != sortedProcessIDs {
+                        syncTapState(for: stream)
+                    }
+                } else {
+                    syncTapState(for: stream)
+                }
             }
         }
 
@@ -319,10 +352,18 @@ final class AudioMixerEngine {
         runningApp: NSRunningApplication?,
         bundleID: String?,
         pid: pid_t
-    ) -> (name: String, icon: NSImage?) {
+    ) -> (bundleID: String?, name: String, icon: NSImage?) {
         // Electron/Chromium helper processes (e.g. "Discord Helper (Renderer)") often have no app icon.
         if let app = runningApp, app.activationPolicy == .regular {
-            return (app.localizedName ?? "App", app.icon)
+            return (app.bundleIdentifier ?? bundleID, app.localizedName ?? "App", app.icon)
+        }
+
+        // Safari routes audio through WebKit helper processes (e.g. com.apple.WebKit.GPU / WebContent).
+        if let bID = bundleID, bID.hasPrefix("com.apple.WebKit"),
+           let safari = NSWorkspace.shared.runningApplications.first(where: {
+               $0.activationPolicy == .regular && $0.bundleIdentifier == "com.apple.Safari"
+           }) {
+            return (safari.bundleIdentifier, safari.localizedName ?? "Safari", safari.icon)
         }
 
         if let bID = bundleID {
@@ -332,7 +373,7 @@ final class AudioMixerEngine {
                 if let parent = NSWorkspace.shared.runningApplications.first(where: {
                     $0.activationPolicy == .regular && ($0.bundleIdentifier?.hasPrefix(prefix) == true)
                 }) {
-                    return (parent.localizedName ?? appNameFallback(bundleID: bID, pid: pid), parent.icon)
+                    return (parent.bundleIdentifier ?? prefix, parent.localizedName ?? appNameFallback(bundleID: bID, pid: pid), parent.icon)
                 }
             }
         }
@@ -343,12 +384,12 @@ final class AudioMixerEngine {
            let parent = NSWorkspace.shared.runningApplications.first(where: {
                $0.activationPolicy == .regular && $0.localizedName == baseName
            }) {
-            return (parent.localizedName ?? baseName, parent.icon)
+            return (parent.bundleIdentifier ?? bundleID, parent.localizedName ?? baseName, parent.icon)
         }
 
         let name = runningApp?.localizedName ?? appNameFallback(bundleID: bundleID, pid: pid)
         let icon = runningApp?.icon ?? NSImage(systemSymbolName: "app.fill", accessibilityDescription: nil)
-        return (name, icon)
+        return (bundleID, name, icon)
     }
 
     private func appNameFallback(bundleID: String?, pid: pid_t) -> String {
@@ -367,13 +408,17 @@ final class AudioMixerEngine {
         }
 
         if let session = tapSessions[app.id] {
-            session.updateGain(volume: app.volume, isMuted: app.isMuted)
-            return
+            if session.processObjectIDs == app.processObjectIDs {
+                session.updateGain(volume: app.volume, isMuted: app.isMuted)
+                return
+            }
+            // Rebuild tap when the app spawns or closes additional audio helper processes.
+            stopTap(for: app.id)
         }
 
         guard let outputUID = defaultOutputDevice?.uid else { return }
         let session = ProcessTapSession(
-            processObjectID: app.processObjectID,
+            processObjectIDs: app.processObjectIDs,
             outputDeviceUID: outputUID,
             initialVolume: app.volume,
             isMuted: app.isMuted

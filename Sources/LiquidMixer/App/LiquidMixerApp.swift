@@ -27,7 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let mixerPresentation = MixerPresentation()
     private var hudController: VolumeHUDController?
     private var revealTask: Task<Void, Never>?
+    private var dismissTask: Task<Void, Never>?
     private var eventMonitor: Any?
+    private var statusScrollMonitor: Any?
     private var hotKeyRef: EventHotKeyRef?
     private var mixerKeyRef: EventHotKeyRef?
     private var mediaKeyInterceptor: MediaKeyInterceptor?
@@ -79,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
         }
+        if let statusScrollMonitor {
+            NSEvent.removeMonitor(statusScrollMonitor)
+        }
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
         }
@@ -104,6 +109,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusIcon(engine.menuBarSymbol)
         engine.onMenuBarSymbolChange = { [weak self] symbol in
             self?.updateStatusIcon(symbol)
+        }
+        statusScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self,
+                  let statusWindow = self.statusItem?.button?.window,
+                  event.window == statusWindow,
+                  let delta = ScrollVolumeHelper.volumeDelta(from: event, allowVertical: true) else {
+                return event
+            }
+            self.engine.stepMasterVolume(delta: delta)
+            let showHUD = UserDefaults.standard.object(forKey: "LiquidMixer.ShowHUD") as? Bool ?? true
+            if showHUD && self.mixerPanel?.isVisible != true {
+                self.hudController?.show()
+            }
+            return nil
         }
     }
 
@@ -153,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         let hosting = NSHostingView(rootView: rootView)
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
         hosting.sizingOptions = []
         hosting.frame = NSRect(x: 0, y: 0, width: MixerPopoverView.panelWidth, height: 240)
         hosting.autoresizingMask = [.width, .height]
@@ -237,21 +258,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSEvent.removeMonitor(eventMonitor)
             self.eventMonitor = nil
         }
-        let opening = !panel.isVisible
-        if opening { panel.alphaValue = 0 }
+        let opening = !panel.isVisible || !mixerPresentation.isPresented
+        dismissTask?.cancel()
+        dismissTask = nil
+        panel.alphaValue = 1
+        if opening {
+            mixerPresentation.setPresented(false, reduceMotion: true)
+        }
         panel.makeKeyAndOrderFront(nil)
 
         if opening {
-            // Let SwiftUI report the content height before revealing the anchored panel.
+            // Animate cards directly in SwiftUI (never panel.alphaValue) to avoid a rectangular backing halo.
             revealTask?.cancel()
-            revealTask = Task { @MainActor [weak panel] in
-                try? await Task.sleep(for: .milliseconds(32))
-                guard !Task.isCancelled, let panel, panel.isVisible else { return }
-                await NSAnimationContext.runAnimationGroup { context in
-                    context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.1 : 0.22
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    panel.animator().alphaValue = 1
-                }
+            revealTask = Task { @MainActor [weak self, weak panel] in
+                try? await Task.sleep(for: .milliseconds(20))
+                guard !Task.isCancelled, let self, let panel, panel.isVisible else { return }
+                let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                self.mixerPresentation.setPresented(true, reduceMotion: reduceMotion)
             }
         }
 
@@ -278,13 +301,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func closeMixerPanel() {
         revealTask?.cancel()
         revealTask = nil
+        dismissTask?.cancel()
+        dismissTask = nil
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
             self.eventMonitor = nil
         }
         guard let panel = mixerPanel, panel.isVisible else { return }
-        panel.orderOut(nil)
-        mixerPresentation.reset()
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        mixerPresentation.setPresented(false, reduceMotion: reduceMotion)
+        let delayMs = reduceMotion ? 90 : 150
+        dismissTask = Task { @MainActor [weak self, weak panel] in
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            guard !Task.isCancelled, let self, let panel else { return }
+            panel.orderOut(nil)
+            self.mixerPresentation.reset()
+        }
     }
 
     // MARK: - Global shortcuts

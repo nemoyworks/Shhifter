@@ -51,10 +51,10 @@ struct AudioOutputDevice: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Represents an application producing audio on macOS.
+/// Represents an application producing audio on macOS (aggregating all its helper processes).
 struct AppAudioStream: Identifiable, @unchecked Sendable {
     let id: String
-    let processObjectID: AudioObjectID
+    let processObjectIDs: [AudioObjectID]
     let pid: pid_t
     let bundleID: String?
     let name: String

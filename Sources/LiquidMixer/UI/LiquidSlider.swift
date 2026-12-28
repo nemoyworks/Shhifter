@@ -1,4 +1,79 @@
+import AppKit
 import SwiftUI
+
+/// Maps trackpad / mouse-wheel scroll events into smooth volume deltas.
+enum ScrollVolumeHelper {
+    static func volumeDelta(
+        from event: NSEvent,
+        allowVertical: Bool = true
+    ) -> Float? {
+        let rawY = allowVertical ? event.scrollingDeltaY : 0
+        let rawX = event.scrollingDeltaX
+        let useX = abs(rawX) > abs(rawY)
+
+        if useX {
+            guard abs(rawX) > 0.1 else { return nil }
+            let directed = event.isDirectionInvertedFromDevice ? rawX : -rawX
+            let scale: Double = event.hasPreciseScrollingDeltas ? 0.0028 : 0.035
+            return Float(directed * scale)
+        } else {
+            guard allowVertical, abs(rawY) > 0.1 else { return nil }
+            let directed = event.isDirectionInvertedFromDevice ? -rawY : rawY
+            let scale: Double = event.hasPreciseScrollingDeltas ? 0.0028 : 0.035
+            return Float(directed * scale)
+        }
+    }
+}
+
+private struct ScrollVolumeModifier: ViewModifier {
+    let isHovered: Bool
+    let allowVertical: Bool
+    let onDelta: (Float) -> Void
+
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isHovered) { _, hovering in
+                if hovering {
+                    installMonitor()
+                } else {
+                    removeMonitor()
+                }
+            }
+            .onDisappear {
+                removeMonitor()
+            }
+    }
+
+    private func installMonitor() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard let delta = ScrollVolumeHelper.volumeDelta(from: event, allowVertical: allowVertical) else {
+                return event
+            }
+            onDelta(delta)
+            return nil
+        }
+    }
+
+    private func removeMonitor() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+}
+
+extension View {
+    func onScrollVolume(
+        isHovered: Bool,
+        allowVertical: Bool = true,
+        perform action: @escaping (Float) -> Void
+    ) -> some View {
+        modifier(ScrollVolumeModifier(isHovered: isHovered, allowVertical: allowVertical, onDelta: action))
+    }
+}
 
 /// A thin level bar at rest, with a capsule thumb while adjusting volume.
 struct LiquidSlider: View {
@@ -30,17 +105,18 @@ struct LiquidSlider: View {
                 Capsule()
                     .fill(Color.white.opacity(isMuted ? 0.30 : 0.98))
                     .frame(width: level == 0 ? 0 : min(width, max(track, end)), height: track)
+                    .animation(isDragging ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.92), value: level)
 
-                // Keep the thumb mounted. Only opacity changes on hover.
+                // Keep the thumb mounted and fade it smoothly in place on hover/drag.
                 Capsule()
                     .fill(Color.white)
                     .frame(width: thumbWidth, height: expanded ? 16 : 14)
                     .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
                     .opacity(expanded || active ? 1 : 0)
-                    .animation(.easeOut(duration: 0.1), value: active)
+                    .animation(.easeInOut(duration: 0.22), value: active)
                     .offset(x: thumbX)
+                    .animation(isDragging ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.92), value: level)
             }
-            .transaction { $0.animation = nil }
             .frame(width: width, height: proxy.size.height)
             .contentShape(Rectangle())
             .gesture(
@@ -77,6 +153,7 @@ struct LiquidGlassCard<LeadingIcon: View, TrailingButton: View>: View {
     var isMuted: Bool
     var onEditingChanged: ((Bool) -> Void)? = nil
     var showsSpeakerRange = false
+    var allowVerticalScroll = true
     let leadingIcon: () -> LeadingIcon
     let trailingButton: () -> TrailingButton
 
@@ -144,5 +221,8 @@ struct LiquidGlassCard<LeadingIcon: View, TrailingButton: View>: View {
             .frame(minHeight: 64)
         }
         .onHover { isHoveringCard = $0 }
+        .onScrollVolume(isHovered: isHoveringCard, allowVertical: allowVerticalScroll) { delta in
+            volume = min(1, max(0, volume + delta))
+        }
     }
 }

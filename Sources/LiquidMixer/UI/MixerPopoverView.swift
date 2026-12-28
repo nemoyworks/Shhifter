@@ -4,10 +4,20 @@ import SwiftUI
 @MainActor
 @Observable
 final class MixerPresentation {
+    private(set) var isPresented = false
     private(set) var showsOutputs = false
     private(set) var reservesOutputSpace = false
 
     @ObservationIgnored private var pendingExpansion: Task<Void, Never>?
+
+    func setPresented(_ presented: Bool, reduceMotion: Bool) {
+        let motion: Animation? = reduceMotion
+            ? .easeOut(duration: 0.08)
+            : (presented ? .easeOut(duration: 0.18) : .easeIn(duration: 0.12))
+        withAnimation(motion) {
+            isPresented = presented
+        }
+    }
 
     func setExpanded(_ expanded: Bool, reduceMotion: Bool) {
         pendingExpansion?.cancel()
@@ -36,6 +46,7 @@ final class MixerPresentation {
 
     func reset() {
         pendingExpansion?.cancel()
+        isPresented = false
         showsOutputs = false
         reservesOutputSpace = false
     }
@@ -55,29 +66,28 @@ struct MixerPopoverView: View {
         let extra = SoundOutputCard.drawerHeight(for: engine.outputDevices.count)
         // The window grows once before unfolding, then shrinks only after folding.
         let reserved = presentation.reservesOutputSpace ? extra : 0
-        // Keep the merge distance below the 12-point gap between cards.
-        GlassEffectContainer(spacing: 8) {
-            VStack(spacing: 12) {
-                if let device = engine.defaultOutputDevice {
-                    SoundOutputCard(engine: engine, device: device, presentation: presentation)
-                }
 
-                VStack(spacing: 12) {
-                    if engine.audioCapturePermissionDenied { permissionBanner }
-                    if !hasAccessibility { accessibilityBanner }
-                    appsSection
-                }
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    let header = hasSound ? SoundOutputCard.compactHeight + 12 + reserved : 0
-                    return CGSize(width: Self.panelWidth, height: proxy.size.height + header + 20)
-                } action: { newSize in
-                    onContentSizeChanged(newSize)
-                }
+        VStack(spacing: 12) {
+            if let device = engine.defaultOutputDevice {
+                SoundOutputCard(engine: engine, device: device, presentation: presentation)
+            }
+
+            VStack(spacing: 12) {
+                if engine.audioCapturePermissionDenied { permissionBanner }
+                if !hasAccessibility { accessibilityBanner }
+                appsSection
+            }
+            .onGeometryChange(for: CGSize.self) { proxy in
+                let header = hasSound ? SoundOutputCard.compactHeight + 12 + reserved : 0
+                return CGSize(width: Self.panelWidth, height: proxy.size.height + header + 20)
+            } action: { newSize in
+                onContentSizeChanged(newSize)
             }
         }
         .padding(10)
         .frame(width: Self.panelWidth)
         .fixedSize(horizontal: false, vertical: true)
+        .opacity(presentation.isPresented ? 1 : 0)
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .onAppear {
             hasAccessibility = MediaKeyInterceptor.hasAccessibilityPermission
@@ -137,6 +147,7 @@ struct MixerPopoverView: View {
             subtitle: app.isMuted ? "Muted" : "\(Int(round(app.volume * 100)))%",
             volume: volumeBinding,
             isMuted: app.isMuted,
+            allowVerticalScroll: engine.appStreams.count <= 4,
             leadingIcon: {
                 Button {
                     engine.toggleAppMute(for: app.id)

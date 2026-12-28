@@ -22,7 +22,8 @@
 
 ## Features
 
-- **Per-app volume & mute** — Adjust or mute individual apps without installing any virtual audio driver or HAL plugin.
+- **Per-app volume & mute** — Adjust or mute individual apps without installing any virtual audio driver or HAL plugin (automatically groups browser/Electron helper processes under one slider).
+- **Scroll-to-adjust** — Scroll with a trackpad or mouse wheel over any card, the Volume HUD, or the menu bar icon to smoothly adjust volume.
 - **Native Liquid Glass UI** — Floating Control Center–style cards using Apple's native SwiftUI Liquid Glass. No Screen Recording permission required.
 - **Expandable Sound & Output card** — Switch output devices smoothly inline, just like macOS Control Center.
 - **Dynamic menu bar icon** — Smoothly transitions between volume levels, mute, and headphones.
@@ -32,7 +33,7 @@
 
 ## Installation
 
-1. Download **`Shhifter-1.0.0-macOS.dmg`** from [GitHub Releases](https://github.com/nemoyworks/Shhifter/releases/latest).
+1. Download **`Shhifter-1.0.1-macOS.dmg`** from [GitHub Releases](https://github.com/nemoyworks/Shhifter/releases/latest).
 2. Open the `.dmg` and drag **Shhifter** into **Applications**.
 3. Because Shhifter is an independent open-source app and isn't Apple-notarized yet, macOS Gatekeeper may block it on first launch. To open it:
    - Run once in Terminal:

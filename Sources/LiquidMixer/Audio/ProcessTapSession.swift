@@ -12,7 +12,7 @@ final class ProcessTapSession: @unchecked Sendable {
         var isMuted: Bool
     }
 
-    let processObjectID: AudioObjectID
+    let processObjectIDs: [AudioObjectID]
     let outputDeviceUID: String
 
     private var tapID: AudioObjectID = kAudioObjectUnknown
@@ -23,12 +23,12 @@ final class ProcessTapSession: @unchecked Sendable {
     private var isStarted = false
 
     init(
-        processObjectID: AudioObjectID,
+        processObjectIDs: [AudioObjectID],
         outputDeviceUID: String,
         initialVolume: Float,
         isMuted: Bool
     ) {
-        self.processObjectID = processObjectID
+        self.processObjectIDs = processObjectIDs
         self.outputDeviceUID = outputDeviceUID
         updateGain(volume: initialVolume, isMuted: isMuted)
     }
@@ -50,8 +50,8 @@ final class ProcessTapSession: @unchecked Sendable {
     func start() throws {
         guard !isStarted else { return }
 
-        let tapDescription = CATapDescription(stereoMixdownOfProcesses: [processObjectID])
-        tapDescription.name = "LiquidMixer Process Tap"
+        let tapDescription = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
+        tapDescription.name = "Shhifter Process Tap"
         tapDescription.muteBehavior = .mutedWhenTapped
         tapDescription.isPrivate = true
 

@@ -187,22 +187,52 @@ enum CoreAudioHelpers {
     }
 
     static func getMute(for deviceID: AudioObjectID) -> Bool {
-        let val: UInt32 = getPropertyData(
-            objectID: deviceID,
-            selector: kAudioDevicePropertyMute,
-            scope: kAudioDevicePropertyScopeOutput,
-            defaultValue: 0
-        ) ?? 0
-        return val != 0
+        for element: UInt32 in [kAudioObjectPropertyElementMain, 1, 2] {
+            if let val: UInt32 = getPropertyData(
+                objectID: deviceID,
+                selector: kAudioDevicePropertyMute,
+                scope: kAudioDevicePropertyScopeOutput,
+                element: element,
+                defaultValue: 0
+            ) {
+                return val != 0
+            }
+        }
+        return false
     }
 
     static func setMute(_ muted: Bool, for deviceID: AudioObjectID) {
         let val: UInt32 = muted ? 1 : 0
-        _ = setPropertyData(
+        if isPropertySettable(
             objectID: deviceID,
             selector: kAudioDevicePropertyMute,
             scope: kAudioDevicePropertyScopeOutput,
-            value: val
-        )
+            element: kAudioObjectPropertyElementMain
+        ) {
+            _ = setPropertyData(
+                objectID: deviceID,
+                selector: kAudioDevicePropertyMute,
+                scope: kAudioDevicePropertyScopeOutput,
+                element: kAudioObjectPropertyElementMain,
+                value: val
+            )
+            return
+        }
+        for element: UInt32 in [1, 2] {
+            if isPropertySettable(
+                objectID: deviceID,
+                selector: kAudioDevicePropertyMute,
+                scope: kAudioDevicePropertyScopeOutput,
+                element: element
+            ) {
+                _ = setPropertyData(
+                    objectID: deviceID,
+                    selector: kAudioDevicePropertyMute,
+                    scope: kAudioDevicePropertyScopeOutput,
+                    element: element,
+                    value: val
+                )
+            }
+        }
     }
 }

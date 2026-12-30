@@ -19,6 +19,7 @@ mkdir -p "$APPEX_BUNDLE/Contents/MacOS"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/LiquidMixer"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+cp -R "$ROOT_DIR/Sources/LiquidMixer/Resources/"*.lproj "$APP_BUNDLE/Contents/Resources/"
 
 if [ -d "$ROOT_DIR/Resources/Shhifter.icon" ]; then
     echo "Compiling Icon Composer layered icon (Shhifter.icon)..."

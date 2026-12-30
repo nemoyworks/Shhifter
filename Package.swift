@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "LiquidMixer",
+    defaultLocalization: "en",
     platforms: [
         .macOS("26.0")
     ],
@@ -13,6 +14,9 @@ let package = Package(
         .executableTarget(
             name: "LiquidMixer",
             path: "Sources/LiquidMixer",
+            resources: [
+                .process("Resources")
+            ],
             linkerSettings: [
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
@@ -22,6 +26,11 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("ServiceManagement")
             ]
+        ),
+        .testTarget(
+            name: "LiquidMixerTests",
+            dependencies: ["LiquidMixer"],
+            path: "Tests/LiquidMixerTests"
         )
     ]
 )

@@ -200,19 +200,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func toggleAutoDucking() {
+        engine.toggleAutoDucking()
+    }
+
+    @objc private func resetAllApps() {
+        engine.resetAllAppVolumes()
+    }
+
+    @objc private func unhideAllApps() {
+        engine.unhideAllApps()
+    }
+
     @objc private func statusItemPressed(_ sender: NSStatusBarButton) {
         if let event = NSApp.currentEvent,
            event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
             closeMixerPanel()
             let menu = NSMenu()
-            let hud = menu.addItem(withTitle: "Show Volume HUD", action: #selector(toggleHUD), keyEquivalent: "")
+            let hud = menu.addItem(withTitle: L10n.tr("Show Volume HUD"), action: #selector(toggleHUD), keyEquivalent: "")
             hud.target = self
             hud.state = (UserDefaults.standard.object(forKey: "LiquidMixer.ShowHUD") as? Bool ?? true) ? .on : .off
-            let login = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+            let duck = menu.addItem(withTitle: L10n.tr("Auto-Duck on Calls"), action: #selector(toggleAutoDucking), keyEquivalent: "")
+            duck.target = self
+            duck.state = engine.autoDuckingEnabled ? .on : .off
+            let login = menu.addItem(withTitle: L10n.tr("Launch at Login"), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
             login.target = self
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Quit Shhifter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+            menu.addItem(withTitle: L10n.tr("Reset All App Volumes"), action: #selector(resetAllApps), keyEquivalent: "").target = self
+            if engine.hasHiddenApps {
+                menu.addItem(withTitle: L10n.tr("Show Hidden Apps"), action: #selector(unhideAllApps), keyEquivalent: "").target = self
+            }
+            menu.addItem(.separator())
+            menu.addItem(withTitle: L10n.tr("Quit Shhifter"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
             NSMenu.popUpContextMenu(menu, with: event, for: sender)
             return
         }
@@ -222,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Finish the menu bar event before changing the key window.
         DispatchQueue.main.async { [weak self] in
             guard let self, let panel = self.mixerPanel else { return }
-            if panel.isVisible, panel.isKeyWindow, panel.frame.minX <= x, x <= panel.frame.maxX {
+            if panel.isVisible, self.mixerPresentation.isPresented, panel.frame.minX <= x, x <= panel.frame.maxX {
                 self.closeMixerPanel()
             } else {
                 self.openMixerPanel(click: NSPoint(x: x, y: point.y))
@@ -292,9 +312,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard abs(panel.frame.height - targetSize.height) > 1 || abs(panel.frame.width - targetSize.width) > 1 else {
             return
         }
-        // Keep the top edge anchored while expanding/collapsing downward.
+        // Keep the top edge anchored while expanding/collapsing downward, clamped to visible screen.
         let topY = panel.frame.maxY
-        let newOrigin = NSPoint(x: panel.frame.origin.x, y: topY - targetSize.height)
+        let minY = (panel.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.minY ?? 0
+        let targetY = max(minY + 8, topY - targetSize.height)
+        let newOrigin = NSPoint(x: panel.frame.origin.x, y: targetY)
         panel.setFrame(NSRect(origin: newOrigin, size: targetSize), display: true, animate: false)
     }
 
@@ -395,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !interceptor.start() {
             // Poll briefly until user grants Accessibility permission.
-            accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, let interceptor = self.mediaKeyInterceptor else {
                         return
@@ -406,6 +428,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+            timer.tolerance = 0.5
+            accessibilityPollTimer = timer
         }
     }
 

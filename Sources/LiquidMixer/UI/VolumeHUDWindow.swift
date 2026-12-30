@@ -6,6 +6,7 @@ import SwiftUI
 final class VolumeHUDController {
     private var panel: KeyableGlassPanel?
     private var hideWorkItem: DispatchWorkItem?
+    private var hideGeneration: UInt64 = 0
     private var isInteracting = false
     private let engine: AudioMixerEngine
     private let onOpenMixer: () -> Void
@@ -19,6 +20,8 @@ final class VolumeHUDController {
         ensurePanel()
         guard let panel else { return }
 
+        hideGeneration &+= 1
+        hideWorkItem?.cancel()
         positionPanel(panel)
 
         if !panel.isVisible {
@@ -44,12 +47,15 @@ final class VolumeHUDController {
     func hideNow() {
         hideWorkItem?.cancel()
         guard let panel, panel.isVisible else { return }
+        hideGeneration &+= 1
+        let expectedGeneration = hideGeneration
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.22
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
-        } completionHandler: {
+        } completionHandler: { [weak self] in
             Task { @MainActor in
+                guard let self, self.hideGeneration == expectedGeneration else { return }
                 panel.orderOut(nil)
             }
         }
@@ -108,7 +114,9 @@ final class VolumeHUDController {
     }
 
     private func positionPanel(_ panel: NSPanel) {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+                ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame
         let size = panel.frame.size
         let x = visible.maxX - size.width - 16
@@ -131,8 +139,8 @@ private struct VolumeHUDView: View {
                 )
 
                 LiquidGlassCard(
-                    title: "Sound",
-                    subtitle: device.isMuted ? "Muted" : "\(Int(round(device.volume * 100)))%",
+                    title: L10n.tr("Sound"),
+                    subtitle: device.isMuted ? L10n.tr("Muted") : "\(Int(round(device.volume * 100)))%",
                     volume: volumeBinding,
                     isMuted: device.isMuted,
                     onEditingChanged: onInteractionChanged,
@@ -148,6 +156,7 @@ private struct VolumeHUDView: View {
                                 .animation(.easeInOut(duration: 0.18), value: engine.usesHeadphones)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(device.isMuted ? L10n.tr("Unmute") : L10n.tr("Mute"))
                     },
                     trailingButton: {
                         Button {
@@ -160,7 +169,8 @@ private struct VolumeHUDView: View {
                                 .background(Circle().fill(Color.white.opacity(0.16)))
                         }
                         .buttonStyle(.plain)
-                        .help("Open Shhifter")
+                        .help(L10n.tr("Open Shhifter"))
+                        .accessibilityLabel(L10n.tr("Open Shhifter"))
                     }
                 )
             }

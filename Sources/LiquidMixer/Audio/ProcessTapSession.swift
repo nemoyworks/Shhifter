@@ -10,6 +10,10 @@ final class ProcessTapSession: @unchecked Sendable {
     private struct GainState {
         var targetGain: Float
         var isMuted: Bool
+        var pan: Float
+        var isMono: Bool
+        var isNormalized: Bool
+        var eq: AppEQSettings
     }
 
     let processObjectIDs: [AudioObjectID]
@@ -18,7 +22,8 @@ final class ProcessTapSession: @unchecked Sendable {
     private var tapID: AudioObjectID = kAudioObjectUnknown
     private var aggregateDeviceID: AudioObjectID = kAudioObjectUnknown
     private var ioProcID: AudioDeviceIOProcID?
-    private let gainLock = OSAllocatedUnfairLock(initialState: GainState(targetGain: 1.0, isMuted: false))
+    private let gainLock = OSAllocatedUnfairLock(initialState: GainState(targetGain: 1.0, isMuted: false, pan: 0.0, isMono: false, isNormalized: false, eq: .flat))
+    private let peakLock = OSAllocatedUnfairLock(initialState: Float(0))
     private let ioQueue = DispatchQueue(label: "com.liquidmixer.tap.io", qos: .userInteractive)
     private var isStarted = false
 
@@ -26,24 +31,39 @@ final class ProcessTapSession: @unchecked Sendable {
         processObjectIDs: [AudioObjectID],
         outputDeviceUID: String,
         initialVolume: Float,
-        isMuted: Bool
+        isMuted: Bool,
+        initialPan: Float = 0.0,
+        isMono: Bool = false,
+        isNormalized: Bool = false,
+        initialEQ: AppEQSettings = .flat
     ) {
         self.processObjectIDs = processObjectIDs
         self.outputDeviceUID = outputDeviceUID
-        updateGain(volume: initialVolume, isMuted: isMuted)
+        updateAudioProcessing(volume: initialVolume, isMuted: isMuted, pan: initialPan, isMono: isMono, isNormalized: isNormalized, eq: initialEQ)
     }
 
     deinit {
         stop()
     }
 
-    func updateGain(volume: Float, isMuted: Bool) {
-        // Quadratic curve feels natural for human hearing on 0...1 sliders.
-        let clamped = max(0, min(1, volume))
-        let perceptualGain = clamped * clamped
+    func currentPeakLevel() -> Float {
+        peakLock.withLock { level in
+            let current = level
+            level *= 0.82
+            return current
+        }
+    }
+
+    func updateAudioProcessing(volume: Float, isMuted: Bool, pan: Float, isMono: Bool, isNormalized: Bool, eq: AppEQSettings) {
+        let perceptualGain = AudioDSP.perceptualGain(for: volume)
+        let clampedPan = max(-1, min(1, pan))
         gainLock.withLock { state in
             state.targetGain = perceptualGain
             state.isMuted = isMuted
+            state.pan = clampedPan
+            state.isMono = isMono
+            state.isNormalized = isNormalized
+            state.eq = eq
         }
     }
 
@@ -89,7 +109,17 @@ final class ProcessTapSession: @unchecked Sendable {
         }
         self.aggregateDeviceID = createdAggID
 
+        let sampleRate = Float(
+            CoreAudioHelpers.getPropertyData(
+                objectID: createdAggID,
+                selector: kAudioDevicePropertyNominalSampleRate,
+                defaultValue: Float64(48000)
+            ) ?? 48000
+        )
+
         var currentSmoothedGain: Float = gainLock.withLock { $0.isMuted ? 0 : $0.targetGain }
+        var eqProcessor = EqualizerProcessor()
+        var dynamics = DynamicsProcessor()
         var createdIOProcID: AudioDeviceIOProcID?
 
         let ioStatus = AudioDeviceCreateIOProcIDWithBlock(
@@ -100,6 +130,7 @@ final class ProcessTapSession: @unchecked Sendable {
             guard let self else { return }
             let state = self.gainLock.withLock { $0 }
             let desiredGain: Float = state.isMuted ? 0.0 : state.targetGain
+            eqProcessor.configure(settings: state.eq, sampleRate: sampleRate)
 
             let inList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInputData))
             let outList = UnsafeMutableAudioBufferListPointer(outOutputData)
@@ -117,45 +148,129 @@ final class ProcessTapSession: @unchecked Sendable {
 
             let bufferCount = min(inList.count, outList.count)
             let smoothingCoeff: Float = 0.005
+            let panGains = AudioDSP.stereoPanGains(for: state.pan)
+            let hasPan = abs(state.pan) > 0.01
+            let needsLimiter = desiredGain > 1.001 || currentSmoothedGain > 1.001 || !eqProcessor.isBypassed
+            var bufferPeak: Float = 0
 
-            for bufferIndex in 0..<bufferCount {
-                let inBuf = inList[bufferIndex]
-                let outBuf = outList[bufferIndex]
-                guard let inPtr = inBuf.mData?.assumingMemoryBound(to: Float.self),
-                      let outPtr = outBuf.mData?.assumingMemoryBound(to: Float.self) else {
-                    continue
-                }
-
-                let inSamples = Int(inBuf.mDataByteSize) / MemoryLayout<Float>.size
-                let outSamples = Int(outBuf.mDataByteSize) / MemoryLayout<Float>.size
-                let sampleCount = min(inSamples, outSamples)
-
+            // Handle planar stereo mono mixdown before per-buffer processing if 2 separate buffers.
+            if state.isMono && bufferCount == 2,
+               let inL = inList[0].mData?.assumingMemoryBound(to: Float.self),
+               let inR = inList[1].mData?.assumingMemoryBound(to: Float.self),
+               let outL = outList[0].mData?.assumingMemoryBound(to: Float.self),
+               let outR = outList[1].mData?.assumingMemoryBound(to: Float.self) {
+                let n = min(
+                    Int(inList[0].mDataByteSize) / MemoryLayout<Float>.size,
+                    min(Int(inList[1].mDataByteSize) / MemoryLayout<Float>.size,
+                        min(Int(outList[0].mDataByteSize) / MemoryLayout<Float>.size,
+                            Int(outList[1].mDataByteSize) / MemoryLayout<Float>.size))
+                )
                 var gain = currentSmoothedGain
-                if abs(desiredGain - gain) < 0.0001 {
-                    gain = desiredGain
-                    if gain == 0 {
+                for i in 0..<n {
+                    if abs(desiredGain - gain) >= 0.0001 {
+                        gain += (desiredGain - gain) * smoothingCoeff
+                    } else {
+                        gain = desiredGain
+                    }
+                    let monoIn = 0.5 * (inL[i] + inR[i])
+                    bufferPeak = max(bufferPeak, abs(monoIn))
+                    let leveled = state.isNormalized ? dynamics.processSample(monoIn, sampleRate: sampleRate) : monoIn
+                    var l = eqProcessor.processSample(leveled, channel: 0) * gain * panGains.left
+                    var r = eqProcessor.processSample(leveled, channel: 1) * gain * panGains.right
+                    if needsLimiter {
+                        l = AudioDSP.softLimit(l)
+                        r = AudioDSP.softLimit(r)
+                    }
+                    outL[i] = l
+                    outR[i] = r
+                }
+                currentSmoothedGain = gain
+            } else {
+                for bufferIndex in 0..<bufferCount {
+                    let inBuf = inList[bufferIndex]
+                    let outBuf = outList[bufferIndex]
+                    guard let inPtr = inBuf.mData?.assumingMemoryBound(to: Float.self),
+                          let outPtr = outBuf.mData?.assumingMemoryBound(to: Float.self) else {
+                        continue
+                    }
+
+                    let inSamples = Int(inBuf.mDataByteSize) / MemoryLayout<Float>.size
+                    let outSamples = Int(outBuf.mDataByteSize) / MemoryLayout<Float>.size
+                    let sampleCount = min(inSamples, outSamples)
+                    let channels = max(1, Int(inBuf.mNumberChannels))
+
+                    var gain = currentSmoothedGain
+                    if abs(desiredGain - gain) < 0.0001 && gain == 0 {
+                        gain = 0
                         memset(outPtr, 0, Int(outBuf.mDataByteSize))
-                    } else if gain == 1.0 {
+                    } else if abs(desiredGain - gain) < 0.0001 && gain == 1.0 && eqProcessor.isBypassed && !hasPan && !state.isMono && !state.isNormalized {
+                        gain = 1.0
                         memcpy(outPtr, inPtr, sampleCount * MemoryLayout<Float>.size)
+                        for i in stride(from: 0, to: sampleCount, by: 4) {
+                            bufferPeak = max(bufferPeak, abs(inPtr[i]))
+                        }
+                    } else if state.isMono && bufferCount == 1 && channels == 2 {
+                        for i in stride(from: 0, to: sampleCount - 1, by: 2) {
+                            if abs(desiredGain - gain) >= 0.0001 {
+                                gain += (desiredGain - gain) * smoothingCoeff
+                            } else {
+                                gain = desiredGain
+                            }
+                            let monoIn = 0.5 * (inPtr[i] + inPtr[i + 1])
+                            bufferPeak = max(bufferPeak, abs(monoIn))
+                            let leveled = state.isNormalized ? dynamics.processSample(monoIn, sampleRate: sampleRate) : monoIn
+                            var l = eqProcessor.processSample(leveled, channel: 0) * gain * panGains.left
+                            var r = eqProcessor.processSample(leveled, channel: 1) * gain * panGains.right
+                            if needsLimiter {
+                                l = AudioDSP.softLimit(l)
+                                r = AudioDSP.softLimit(r)
+                            }
+                            outPtr[i] = l
+                            outPtr[i + 1] = r
+                        }
                     } else {
                         for i in 0..<sampleCount {
-                            outPtr[i] = inPtr[i] * gain
+                            if abs(desiredGain - gain) >= 0.0001 {
+                                gain += (desiredGain - gain) * smoothingCoeff
+                            } else {
+                                gain = desiredGain
+                            }
+                            let ch = bufferCount > 1 ? bufferIndex : (i % channels)
+                            let chGain = ch == 0 ? panGains.left : (ch == 1 ? panGains.right : 1.0)
+                            let rawIn = inPtr[i]
+                            bufferPeak = max(bufferPeak, abs(rawIn))
+                            let leveled = state.isNormalized ? dynamics.processSample(rawIn, sampleRate: sampleRate) : rawIn
+                            var sample = eqProcessor.processSample(leveled, channel: ch) * gain * chGain
+                            if needsLimiter {
+                                sample = AudioDSP.softLimit(sample)
+                            }
+                            outPtr[i] = sample
                         }
                     }
-                } else {
-                    for i in 0..<sampleCount {
-                        gain += (desiredGain - gain) * smoothingCoeff
-                        outPtr[i] = inPtr[i] * gain
+
+                    if outSamples > sampleCount {
+                        let remainingBytes = (outSamples - sampleCount) * MemoryLayout<Float>.size
+                        memset(outPtr.advanced(by: sampleCount), 0, remainingBytes)
+                    }
+
+                    if bufferIndex == bufferCount - 1 {
+                        currentSmoothedGain = gain
                     }
                 }
+            }
 
-                if outSamples > sampleCount {
-                    let remainingBytes = (outSamples - sampleCount) * MemoryLayout<Float>.size
-                    memset(outPtr.advanced(by: sampleCount), 0, remainingBytes)
+            if bufferPeak > 0 {
+                let finalPeak = min(1.0, bufferPeak)
+                self.peakLock.withLock { peak in
+                    peak = max(peak, finalPeak)
                 }
+            }
 
-                if bufferIndex == bufferCount - 1 {
-                    currentSmoothedGain = gain
+            if outList.count > bufferCount {
+                for bufferIndex in bufferCount..<outList.count {
+                    if let data = outList[bufferIndex].mData {
+                        memset(data, 0, Int(outList[bufferIndex].mDataByteSize))
+                    }
                 }
             }
         }

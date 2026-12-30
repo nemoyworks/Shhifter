@@ -51,6 +51,39 @@ struct AudioOutputDevice: Identifiable, Equatable, Sendable {
     }
 }
 
+/// 5-band equalizer settings in dB (-12...+12 dB per band).
+struct AppEQSettings: Codable, Equatable, Sendable {
+    static let bandFrequencies: [Float] = [60, 230, 910, 3600, 14000]
+    static let bandLabels: [String] = ["60", "230", "910", "3.6k", "14k"]
+    static let minDB: Float = -12
+    static let maxDB: Float = 12
+
+    var bands: [Float]
+
+    init(bands: [Float] = [0, 0, 0, 0, 0]) {
+        let padded = (bands + [0, 0, 0, 0, 0]).prefix(5)
+        self.bands = padded.map { max(Self.minDB, min(Self.maxDB, $0)) }
+    }
+
+    var isFlat: Bool {
+        bands.allSatisfy { abs($0) < 0.05 }
+    }
+
+    static let flat = AppEQSettings(bands: [0, 0, 0, 0, 0])
+    static let bassBoost = AppEQSettings(bands: [5.5, 3.0, -0.5, 0.5, 1.0])
+    static let vocal = AppEQSettings(bands: [-3.5, -1.0, 3.0, 4.5, 1.5])
+    static let cinema = AppEQSettings(bands: [4.5, 1.5, -1.5, 2.5, 4.0])
+    static let lateNight = AppEQSettings(bands: [-5.0, 0.5, 2.5, 2.0, -2.5])
+
+    static let presets: [(name: String, settings: AppEQSettings)] = [
+        ("Flat", .flat),
+        ("Bass", .bassBoost),
+        ("Vocal", .vocal),
+        ("Cinema", .cinema),
+        ("Night", .lateNight)
+    ]
+}
+
 /// Represents an application producing audio on macOS (aggregating all its helper processes).
 struct AppAudioStream: Identifiable, @unchecked Sendable {
     let id: String
@@ -61,6 +94,10 @@ struct AppAudioStream: Identifiable, @unchecked Sendable {
     let icon: NSImage?
     var volume: Float
     var isMuted: Bool
+    var pan: Float = 0.0
+    var isMono: Bool = false
+    var isNormalized: Bool = false
+    var eq: AppEQSettings = .flat
     var isRunningOutput: Bool
     var hasActiveTap: Bool
 

@@ -399,7 +399,13 @@ final class AudioMixerEngine {
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let runningApps = NSWorkspace.shared.runningApplications
-        let runningByPID = Dictionary(uniqueKeysWithValues: runningApps.map { ($0.processIdentifier, $0) })
+        let runningByPID = Dictionary(
+            runningApps.compactMap { app -> (pid_t, NSRunningApplication)? in
+                let pid = app.processIdentifier
+                return pid > 0 ? (pid, app) : nil
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         struct GroupedApp {
             var processObjectIDs: [AudioObjectID]
